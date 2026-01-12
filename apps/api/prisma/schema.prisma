@@ -1,0 +1,255 @@
+// Prisma schema for AniLink volunteer management system
+// Database: SQLite (development), can migrate to PostgreSQL for production
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// ============ Core Entities ============
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  name      String
+  role      String   @default("USER") // ADMIN, SHELTER_ADMIN, VOLUNTEER, USER
+  shelterId String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  shelter   Shelter?   @relation(fields: [shelterId], references: [id])
+  volunteer Volunteer?
+
+  @@index([email])
+  @@index([role])
+}
+
+model Shelter {
+  id        String   @id @default(uuid())
+  name      String
+  address   String
+  city      String
+  country   String
+  phone        String?
+  email        String
+  website      String?
+  workingHours String? // JSON object stored as string for SQLite
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users              User[]
+  animals            Animal[]
+  volunteers         Volunteer[]
+  offers             Offer[]
+  errands            Errand[]
+  activities         ActivityHistory[]
+  volunteerRequests  VolunteerRequest[]
+  skillAttestations  SkillAttestation[]
+
+  @@index([city])
+  @@index([country])
+}
+
+model Animal {
+  id             String   @id @default(uuid())
+  name           String
+  species        String   // DOG, CAT, OTHER
+  breed          String?
+  age            Int?     // Deprecated: use birthDate instead
+  birthDate      DateTime? // Birth date for automatic age calculation
+  weight         Float?   // Weight in kilograms
+  description    String?
+  imageUrl       String?
+  status         String   @default("AVAILABLE") // AVAILABLE, ADOPTED, PENDING, FOSTERED, SICK
+  traits         String?  // JSON array stored as string for SQLite
+  minLevel       Int?     @default(0) // 0-20, minimum volunteer level required
+  requiredSkills String?  // JSON array: ["dog_walking", "medical_assistance"]
+  shelterId      String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  shelter           Shelter            @relation(fields: [shelterId], references: [id], onDelete: Cascade)
+  errands           Errand[]
+  activities        ActivityHistory[]
+  volunteerRequests VolunteerRequest[]
+
+  @@index([shelterId])
+  @@index([species])
+  @@index([status])
+}
+
+// ============ Volunteer Management ============
+
+model Volunteer {
+  id               String    @id @default(uuid())
+  userId           String    @unique
+  shelterId        String
+  status           String    @default("PENDING") // PENDING, ACTIVE, INACTIVE, SUSPENDED, TERMINATED
+  grade            Int?      @default(0) // 0-10 rating, 0 = unrated
+  skills           String?   // JSON array stored as string for SQLite
+  availability     String?   // JSON object stored as string for SQLite
+  emergencyContact String?
+  notes            String?
+  verifiedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shelter           Shelter            @relation(fields: [shelterId], references: [id], onDelete: Cascade)
+  errands           Errand[]
+  activities        ActivityHistory[]
+  volunteerRequests VolunteerRequest[]
+  skillAttestations SkillAttestation[]
+
+  @@index([shelterId])
+  @@index([status])
+}
+
+model Offer {
+  id               String   @id @default(uuid())
+  shelterId        String
+  type             String   // WALK, CLEAN, FEED, GROOM, SOCIALIZE, TRANSPORT, ADMIN, EVENT, OTHER
+  name             String
+  description      String?
+  requirements     String?
+  isPaid           Boolean  @default(false)
+  hourlyRate       Float?
+  estimatedMinutes Int?
+  maxVolunteers    Int?
+  xpMultiplier     Float    @default(1.0) // 0.5-2.0 range for XP adjustment
+  status           String   @default("ACTIVE") // ACTIVE, PAUSED, ARCHIVED
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  shelter Shelter  @relation(fields: [shelterId], references: [id], onDelete: Cascade)
+  errands Errand[]
+
+  @@index([shelterId])
+  @@index([type])
+  @@index([status])
+}
+
+model Errand {
+  id                 String    @id @default(uuid())
+  volunteerId        String?   // Optional - null means unclaimed/available
+  shelterId          String
+  offerId            String
+  animalId           String?   // Optional - can be shelter-wide
+  status             String    @default("SCHEDULED") // SCHEDULED, IN_PROGRESS, COMPLETED, CANCELLED, NO_SHOW
+  isPaid             Boolean   @default(false)
+  hourlyRate         Float?
+  recurrenceType     String    @default("ONCE") // ONCE, DAILY, WEEKLY, BIWEEKLY, MONTHLY
+  scheduledDate      DateTime
+  startTime          String    // HH:MM format
+  endTime            String    // HH:MM format
+  acceptDeadline     DateTime? // Deadline for volunteers to accept errand
+  recurrenceEndDate  DateTime?
+  notes              String?
+  completedAt        DateTime?
+  cancelledAt        DateTime?
+  cancellationReason String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  volunteer        Volunteer?         @relation(fields: [volunteerId], references: [id], onDelete: SetNull)
+  shelter          Shelter            @relation(fields: [shelterId], references: [id], onDelete: Cascade)
+  offer            Offer              @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  animal           Animal?            @relation(fields: [animalId], references: [id], onDelete: SetNull)
+  activities       ActivityHistory[]
+  volunteerRequest VolunteerRequest?
+
+  @@index([volunteerId])
+  @@index([shelterId])
+  @@index([offerId])
+  @@index([animalId])
+  @@index([status])
+  @@index([scheduledDate])
+}
+
+model ActivityHistory {
+  id              String    @id @default(uuid())
+  volunteerId     String
+  shelterId       String
+  animalId        String?   // Optional
+  errandId        String?   // Optional
+  activityType    String    // WALK, FEED, CLEAN, GROOM, PLAY, MEDICAL, TRANSPORT, TRAINING, PHOTO, OTHER
+  durationMinutes Int
+  notes           String?
+  performedAt     DateTime
+  createdAt       DateTime  @default(now())
+  // Shelter feedback
+  rating          Int?      // 0-10 rating from shelter, null = not rated
+  feedback        String?   // Written feedback from shelter
+  ratedAt         DateTime? // When the shelter rated this activity
+
+  volunteer Volunteer @relation(fields: [volunteerId], references: [id], onDelete: Cascade)
+  shelter   Shelter   @relation(fields: [shelterId], references: [id], onDelete: Cascade)
+  animal    Animal?   @relation(fields: [animalId], references: [id], onDelete: SetNull)
+  errand    Errand?   @relation(fields: [errandId], references: [id], onDelete: SetNull)
+
+  @@index([volunteerId])
+  @@index([shelterId])
+  @@index([animalId])
+  @@index([errandId])
+  @@index([activityType])
+  @@index([performedAt])
+}
+
+// ============ Volunteer Help Requests ============
+
+model VolunteerRequest {
+  id              String    @id @default(uuid())
+  volunteerId     String
+  shelterId       String
+  animalId        String?   // Optional - specific animal to help
+  activityType    String    // WALK, FEED, CLEAN, GROOM, PLAY, TRANSPORT, TRAINING, OTHER
+  message         String?   // Volunteer's message about why they want to help
+  proposedDate    DateTime  // When they can help
+  proposedTime    String    // HH:MM format
+  estimatedMinutes Int      // How long they can help
+  status          String    @default("PENDING") // PENDING, APPROVED, REJECTED
+  rejectionReason String?   // Why the request was rejected
+  reviewedAt      DateTime? // When the shelter reviewed
+  reviewedBy      String?   // User ID of reviewer
+  errandId        String?   @unique // Created errand when approved
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  volunteer Volunteer @relation(fields: [volunteerId], references: [id], onDelete: Cascade)
+  shelter   Shelter   @relation(fields: [shelterId], references: [id], onDelete: Cascade)
+  animal    Animal?   @relation(fields: [animalId], references: [id], onDelete: SetNull)
+  errand    Errand?   @relation(fields: [errandId], references: [id], onDelete: SetNull)
+
+  @@index([volunteerId])
+  @@index([shelterId])
+  @@index([animalId])
+  @@index([status])
+  @@index([proposedDate])
+}
+
+// ============ Skill Attestation ============
+
+model SkillAttestation {
+  id                  String    @id @default(uuid())
+  volunteerId         String
+  skill               String    // e.g., "dog_walking", "medical_assistance"
+  verified            Boolean   @default(false)
+  verifiedByShelterId String?
+  verifiedAt          DateTime?
+  autoVerified        Boolean   @default(false)
+  activityCount       Int       @default(0)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  volunteer         Volunteer @relation(fields: [volunteerId], references: [id], onDelete: Cascade)
+  verifiedByShelter Shelter?  @relation(fields: [verifiedByShelterId], references: [id])
+
+  @@unique([volunteerId, skill])
+  @@index([volunteerId])
+  @@index([skill])
+  @@index([verified])
+}
