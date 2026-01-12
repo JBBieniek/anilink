@@ -1,0 +1,19 @@
+{
+  "name": "anilink",
+  "private": true,
+  "packageManager": "pnpm@10.26.2",
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "clean": "turbo run clean"
+  },
+  "devDependencies": {
+    "@babel/runtime": "^7.22.0",
+    "ngrok": "5.0.0-beta.2",
+    "turbo": "^2.7.2",
+    "typescript": "^5.7.2"
+  }
+}
